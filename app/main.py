@@ -105,13 +105,28 @@ app.add_middleware(
 
 # --- Mount MCP last: Mount("/") matches every path, so our routes go first. --
 
-# Host headers the MCP endpoint accepts. Without our Render hostname here,
-# the SDK answers every request with 421 Misdirected Request.
-allowed_hosts = [
-    h.strip()
-    for h in os.environ.get("ALLOWED_HOSTS", "localhost:*,127.0.0.1:*").split(",")
-    if h.strip()
-]
+def allowed_hosts_from_env(env=os.environ) -> list[str]:
+    """Host headers the MCP endpoint accepts.
+
+    Without our public hostname in this list, the SDK answers every MCP
+    request with 421 Misdirected Request. Render sets RENDER_EXTERNAL_HOSTNAME
+    (e.g. todo-widget.onrender.com) on its own, so we add it automatically.
+    ALLOWED_HOSTS can add more, comma-separated; ":*" means any port.
+    """
+    hosts = ["localhost:*", "127.0.0.1:*"]
+    for h in env.get("ALLOWED_HOSTS", "").split(","):
+        # Be forgiving: accept "https://example.com/" as well as "example.com".
+        h = h.strip().removeprefix("https://").removeprefix("http://").rstrip("/")
+        if h and h not in hosts:
+            hosts.append(h)
+    render_host = env.get("RENDER_EXTERNAL_HOSTNAME")
+    if render_host and render_host not in hosts:
+        hosts.append(render_host)
+    return hosts
+
+
+allowed_hosts = allowed_hosts_from_env()
+print(f"MCP allowed hosts: {allowed_hosts}", flush=True)
 
 app.mount(
     "/",

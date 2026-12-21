@@ -67,3 +67,15 @@ async def test_say_hello_tool():
         result = await c.call_tool("say_hello", {"name": "Leon"})
         assert not result.is_error
         assert result.structured_content["message"] == "Hello, Leon!"
+
+
+def test_allowed_hosts_from_env():
+    from app.main import allowed_hosts_from_env
+
+    assert allowed_hosts_from_env({}) == ["localhost:*", "127.0.0.1:*"]
+    # Render's automatic hostname is added.
+    hosts = allowed_hosts_from_env({"RENDER_EXTERNAL_HOSTNAME": "todo-widget.onrender.com"})
+    assert "todo-widget.onrender.com" in hosts
+    # A pasted URL is cleaned up to a bare hostname.
+    hosts = allowed_hosts_from_env({"ALLOWED_HOSTS": " https://example.com/ ,other.com"})
+    assert hosts[2:] == ["example.com", "other.com"]
