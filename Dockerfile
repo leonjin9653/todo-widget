@@ -17,6 +17,8 @@ COPY app ./app
 # Use the virtualenv uv created.
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Shell form so ${PORT} expands. Render sets PORT (default 10000).
+# Run through sh so ${PORT} expands (Render sets PORT, default 10000).
+# "exec" makes uvicorn replace sh, so it receives the stop signal directly
+# and shuts down cleanly on redeploys.
 # --proxy-headers: trust Render's proxy, which handles HTTPS in front of us.
-CMD uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000} --proxy-headers --forwarded-allow-ips="*"
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000} --proxy-headers --forwarded-allow-ips='*'"]
