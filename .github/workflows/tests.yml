@@ -33,7 +33,7 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2  # this action has no "v10" tag; pin the full version
         with:
           enable-cache: true
       - name: Install dependencies
