@@ -79,3 +79,10 @@ def test_allowed_hosts_from_env():
     # A pasted URL is cleaned up to a bare hostname.
     hosts = allowed_hosts_from_env({"ALLOWED_HOSTS": " https://example.com/ ,other.com"})
     assert hosts[2:] == ["example.com", "other.com"]
+
+
+def test_health_never_touches_database(client, monkeypatch):
+    # Neon sleeps when idle; the keep-warm pings must not wake it.
+    # With an unreachable database, /health must still answer instantly.
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody:x@10.255.255.1:1/none")
+    assert client.get("/health").json() == {"status": "ok"}

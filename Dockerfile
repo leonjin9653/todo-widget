@@ -13,12 +13,12 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 # Then copy the code, which changes often.
 COPY app ./app
+COPY alembic ./alembic
+COPY alembic.ini ./
+COPY scripts/start.sh ./scripts/start.sh
 
 # Use the virtualenv uv created.
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Run through sh so ${PORT} expands (Render sets PORT, default 10000).
-# "exec" makes uvicorn replace sh, so it receives the stop signal directly
-# and shuts down cleanly on redeploys.
-# --proxy-headers: trust Render's proxy, which handles HTTPS in front of us.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000} --proxy-headers --forwarded-allow-ips='*'"]
+# Migrate the database, then start uvicorn. See scripts/start.sh.
+CMD ["sh", "scripts/start.sh"]

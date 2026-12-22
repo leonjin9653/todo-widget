@@ -8,6 +8,8 @@ This is also a learning project. Leon is building it to get hands-on with Claude
 
 ## Current status
 
+**Step 3 (database) in progress, 2026-12-22:** schema, Alembic migration `0001`, `logical_today()` and tests are done and pass locally. Remaining: Neon project + Render env vars, then confirm the deploy migrates Neon.
+
 **Step 2 (keep-warm cron) done, 2026-12-22:** `.github/workflows/keep-warm.yml` pings `/health` every 10 min on the `ubuntu-slim` runner. The repo is **public**, so GitHub Actions is free with no limit, and the whole project costs $0. GitHub disables scheduled workflows in a public repo after 60 days with no commits: if the server starts sleeping, re-enable the workflow on the Actions tab. Public also means: never commit secrets; they live in `.env` (git-ignored) and in Render's settings.
 
 **Step 1 (hello-world test) done, 2026-12-21.** Live at `https://todo-widget.onrender.com` (MCP endpoint `/mcp`), auto-deploys from `main`. Update this section as milestones finish.
@@ -51,7 +53,7 @@ One app serves two front doors: **REST endpoints** (FastAPI) for the widget, and
 
 Duet runs in Anthropic's cloud, so the server must be reachable at a public HTTPS URL. Nothing is "local only."
 
-**Hosting model: self-hosted.** Each person who uses this deploys their own copy with their own database. Design for one user, with no accounts or sign-up. Every table still carries `user_id` so a shared multi-user version stays possible later. Don't build multi-user features now.
+**Hosting model: self-hosted.** Each person who uses this deploys their own copy with their own database. Design for one user, with no accounts or sign-up. Every table still carries `user_id`, directly or through a foreign key (`completions` gets it via `task_id`), so a shared multi-user version stays possible later. Don't build multi-user features now.
 
 ## Data model
 
@@ -135,6 +137,15 @@ Keep a committed `.env.example` with placeholder values. `.env` is in `.gitignor
 5. Auth (based on step 1's answer).
 6. The iPhone widget: tap-to-check list.
 7. Later: streaks, weekly stats, calendar sync, README with a "Deploy" path for other users.
+
+## Working with the database
+
+- Local Postgres runs in Docker: `docker compose up -d` (port **5433**, because a native Postgres on this PC uses 5432). Dev DB `todo`, test DB `todo_test`. SQL shell: `docker compose exec db psql -U todo todo`.
+- Change the schema only through migrations: edit `app/models.py`, then `uv run alembic revision --autogenerate -m "..."`, **read the generated file**, then `uv run alembic upgrade head`. Never hand-edit the production database.
+- `uv run alembic upgrade head --sql` prints the SQL a migration will run.
+- The container runs `alembic upgrade head` on start (`scripts/start.sh`); Render's free tier has no pre-deploy step.
+- `/health` must never touch the database: Neon sleeps after 5 idle minutes, and keep-warm pings would otherwise use up its free hours.
+- Production: `DATABASE_URL` = Neon pooled URL (app), `DATABASE_URL_UNPOOLED` = Neon direct URL (migrations).
 
 ## Conventions
 
