@@ -8,7 +8,7 @@ This is also a learning project. Leon is building it to get hands-on with Claude
 
 ## Current status
 
-**Step 3 (database) in progress, 2026-12-22:** schema, Alembic migration `0001`, `logical_today()` and tests are done and pass locally. Remaining: Neon project + Render env vars, then confirm the deploy migrates Neon.
+**Step 3 (database) done, 2026-12-22:** `tasks` and `completions` tables (migration `0001`) are live on Neon (Postgres 18), applied by the container on deploy. `logical_today()` and weekday helpers live in `app/core/dates.py`. 38 tests pass locally and in GitHub Actions (`tests.yml`). Render has `DATABASE_URL` (Neon pooled) and `DATABASE_URL_UNPOOLED` (Neon direct). No MCP tools use the database yet; that's step 4.
 
 **Step 2 (keep-warm cron) done, 2026-12-22:** `.github/workflows/keep-warm.yml` pings `/health` every 10 min on the `ubuntu-slim` runner. The repo is **public**, so GitHub Actions is free with no limit, and the whole project costs $0. GitHub disables scheduled workflows in a public repo after 60 days with no commits: if the server starts sleeping, re-enable the workflow on the Actions tab. Public also means: never commit secrets; they live in `.env` (git-ignored) and in Render's settings.
 
