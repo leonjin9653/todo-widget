@@ -1,0 +1,143 @@
+# CLAUDE.md
+
+## What this project is
+
+A personal daily checklist that an AI assistant can manage. Leon keeps a recurring list of daily habits plus one-off tasks, checks them off on an iPhone widget, and Claude Duet reads and edits the list through a custom MCP connector served by this repo.
+
+This is also a learning project. Leon is building it to get hands-on with Claude Code, Docker, and deployment before co-op. **When you introduce a new tool, pattern, or concept, explain it briefly.** Leon is also learning SQL, so show the SQL behind a query when it helps. Prefer clear, conventional code over clever code.
+
+## Current status
+
+**Step 1 (hello-world test) done, 2026-12-21.** Live at `https://todo-widget.onrender.com` (MCP endpoint `/mcp`), auto-deploys from `main`. Update this section as milestones finish.
+
+Answers from the hello-world test:
+1. **Duet as a custom connector: yes.** URL `https://todo-widget.onrender.com/mcp`, Streamable HTTP.
+2. **Auth: a pasted token works; no OAuth needed.** Connector sign-in "API key", sent as `Authorization: Bearer <token>`. With the server rejecting tokenless requests (401), Duet still works.
+3. **iPhone widget: yes, through the connector, not by calling the URL.** Claude won't put a bearer token in widget code. It builds the widget on the connector's MCP tools instead, so the connector supplies the token. Data is live: `server_time` changes on each refresh, and there's a refresh button that calls right away.
+
+What this means for later steps:
+- The widget uses the **MCP tools**, not REST endpoints. The REST "front door" may not be needed; decide before building it.
+- The widget can't see HTTP status codes through the connector, so tools must report errors in the JSON they return (already a tool design rule).
+- Not yet tested: the widget on the **Lock Screen**.
+- The hello-world test token (`HELLO_TOKEN`) was pasted into a Claude chat while testing. Replace it with a fresh value before real auth in step 5.
+
+Notes for the code:
+- MCP Python SDK is **v2**: `from mcp.server import MCPServer` (`FastMCP` was renamed, and v1 tutorials won't work).
+- The MCP endpoint checks the `Host` header; Render's hostname is added automatically from `RENDER_EXTERNAL_HOSTNAME`, otherwise requests get `421`.
+- Tools should return a `TypedDict`/model, not a bare `dict`, to send structured JSON.
+
+## Stack
+
+- **Python** with **FastAPI** and the official **MCP Python SDK**
+- **Postgres**: managed on **Neon** in production, local Postgres for development
+- **SQLAlchemy** for database access (keeps a later DB switch to a config change)
+- **Docker**: the app ships as a container built from a `Dockerfile`
+- **Render** hosts the container and auto-deploys from GitHub on push
+- **GitHub Actions cron** pings `/health` every ~10 minutes so Render's free tier never sleeps
+
+Leon develops on **Windows** (Docker Desktop available). There is no Mac, so no native Swift/iOS code. The iPhone widget is a Claude-made widget that talks to this server.
+
+## Architecture
+
+```
+iPhone widget ─┐
+               ├─> Render (FastAPI + MCP server, this repo) ──> Neon (Postgres)
+Claude Duet ───┘
+```
+
+One app serves two front doors: **REST endpoints** (FastAPI) for the widget, and **MCP tools** for Duet. Both call the same core logic layer, so rules like the 3 AM cutoff live in exactly one place.
+
+Duet runs in Anthropic's cloud, so the server must be reachable at a public HTTPS URL. Nothing is "local only."
+
+**Hosting model: self-hosted.** Each person who uses this deploys their own copy with their own database. Design for one user, with no accounts or sign-up. Every table still carries `user_id` so a shared multi-user version stays possible later. Don't build multi-user features now.
+
+## Data model
+
+Key idea: **"done" is not a property of a task.** A task is done *on a given day*, so definitions and history live in separate tables.
+
+**`tasks`**: what the tasks are
+
+| column | notes |
+|---|---|
+| `id` | primary key |
+| `user_id` | always `1` for now |
+| `title` | e.g. "Gym" |
+| `kind` | `recurring` or `one_off` |
+| `repeat_days` | recurring only, e.g. `mon,tue,wed,thu,fri` |
+| `due_date` | one-off only |
+| `source` | `manual`, `duet`, or `calendar` |
+| `external_id` | e.g. Google Calendar event id, to prevent duplicate imports later |
+| `archived` | boolean. "Deleting" a task archives it so history and streaks survive |
+
+**`completions`**: what happened
+
+| column | notes |
+|---|---|
+| `task_id` | FK to `tasks.id` |
+| `date` | the "logical day" (see below) |
+| `completed_at` | timestamp |
+
+One row means "task X was done on day D." Unique on `(task_id, date)`. Unchecking deletes the row.
+
+## Business rules (the server owns these, never the AI)
+
+- **Time zone:** `America/Toronto`.
+- **The day ends at 3 AM.** "Today" = current Toronto time minus 3 hours, then take the date. So 1 AM on Dec 21 still counts as Dec 20. Put this in one function (e.g. `logical_today()`) and use it everywhere.
+- **Today's list** = active recurring tasks whose `repeat_days` include today's weekday + active one-off tasks with `due_date` = today, joined with today's completions.
+- **Missed one-off tasks stay missed.** No automatic rollover. Duet can move a task with `update_task` if asked.
+- **Idempotent writes.** Completing an already-completed task is a no-op, not a second row. AI clients retry.
+
+## MCP tools (MVP)
+
+| tool | inputs | does |
+|---|---|---|
+| `get_today` | none | Today's list: id, title, done status |
+| `complete_task` | `task_id` | Mark done for today (idempotent) |
+| `uncomplete_task` | `task_id` | Undo today's check |
+| `add_task` | `title`, `kind`, `repeat_days` or `due_date` | Create a task (`source="duet"` when Duet calls it) |
+| `update_task` | `task_id`, fields to change | Rename, change days, or move a one-off task's date |
+| `archive_task` | `task_id` | Hide the task, keep its history |
+| `list_tasks` | none | All active tasks, not just today's |
+
+**Later:** `get_streaks`, `get_week_summary` (pure queries on `completions`), calendar sync.
+
+**Tool design rules**
+- Few tools, shaped around intent. Never expose raw SQL or generic CRUD.
+- Tool descriptions are prompts. Say when and how to use each one, e.g. *"Marks a task done for today. Call get_today first to find the task_id."*
+- Return clear, small JSON. Return helpful error messages the AI can act on ("task 42 not found; call list_tasks").
+- Calendar import needs no tool for now: Duet reads Google Calendar itself and calls `add_task`.
+
+## Authentication
+
+Every request except `/health` must be authenticated. The plan is a long random **secret token** checked on each request, read from an env var, with a `401` for anything else.
+
+**Answered (hello-world test):** a pasted token works. Claude's connector "API key" option sends it as `Authorization: Bearer <token>`, so OAuth isn't needed.
+
+## Configuration
+
+All secrets come from environment variables, never from code or git:
+- `DATABASE_URL`: Postgres connection string (Neon in prod)
+- `API_TOKEN`: the secret token (name may change once auth is settled)
+
+Keep a committed `.env.example` with placeholder values. `.env` is in `.gitignore`.
+
+## Build order
+
+1. **Hello-world test.** A minimal FastAPI + MCP server with one dummy tool and `/health`, Dockerized and deployed to Render. Then check:
+   1. Can Duet use it as a custom connector?
+   2. Can a Claude-made iPhone widget call it?
+   3. What auth does the connector need (token vs OAuth)?
+2. Keep-warm GitHub Actions cron.
+3. Database: schema, migrations, `logical_today()`, with tests.
+4. The seven MVP tools, with tests.
+5. Auth (based on step 1's answer).
+6. The iPhone widget: tap-to-check list.
+7. Later: streaks, weekly stats, calendar sync, README with a "Deploy" path for other users.
+
+## Conventions
+
+- Keep startup light (no heavy imports or work at boot) so cold starts stay short.
+- Business logic lives in plain Python functions that tools and HTTP routes both call. Test those functions directly.
+- Write tests for date logic especially: the 3 AM cutoff, weekday matching, and idempotent completion.
+- Use `pytest`. Run tests before saying something works.
+- Commit small, with clear messages.
