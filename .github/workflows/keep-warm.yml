@@ -1,0 +1,27 @@
+# Pings /health every 10 minutes so Render's free tier (which sleeps after
+# 15 idle minutes) stays awake and the widget never waits for a cold start.
+name: Keep warm
+
+on:
+  schedule:
+    # Cron fields: minute hour day-of-month month day-of-week, in UTC.
+    # "7-59/10" = minutes 7, 17, 27, ... GitHub delays runs most at the top
+    # of the hour, so we avoid :00.
+    - cron: "7-59/10 * * * *"
+  # Adds a "Run workflow" button on the Actions tab for manual tests.
+  workflow_dispatch:
+
+jobs:
+  ping:
+    # 1-CPU runner: a third of the standard runner's price. This repo is
+    # private, so runs come out of the free monthly Actions allowance.
+    runs-on: ubuntu-slim
+    timeout-minutes: 3
+    steps:
+      - name: Ping /health
+        # --fail: exit non-zero (and fail the run) on an HTTP error.
+        # --max-time 90 and --retry 2: give a sleeping server time to wake.
+        run: >
+          curl --fail --silent --show-error
+          --max-time 90 --retry 2 --retry-delay 5
+          https://todo-widget.onrender.com/health

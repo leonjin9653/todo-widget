@@ -8,6 +8,8 @@ This is also a learning project. Leon is building it to get hands-on with Claude
 
 ## Current status
 
+**Step 2 (keep-warm cron) done, 2026-12-22:** `.github/workflows/keep-warm.yml` pings `/health` every 10 min on the `ubuntu-slim` runner. The repo is private, so Actions uses the free $12/month allowance; this job costs at most ~$9 of it. Keep other CI jobs small or on `ubuntu-slim` too.
+
 **Step 1 (hello-world test) done, 2026-12-21.** Live at `https://todo-widget.onrender.com` (MCP endpoint `/mcp`), auto-deploys from `main`. Update this section as milestones finish.
 
 Answers from the hello-world test:
@@ -18,8 +20,8 @@ Answers from the hello-world test:
 What this means for later steps:
 - The widget uses the **MCP tools**, not REST endpoints. The REST "front door" may not be needed; decide before building it.
 - The widget can't see HTTP status codes through the connector, so tools must report errors in the JSON they return (already a tool design rule).
-- Not yet tested: the widget on the **Lock Screen**.
-- The hello-world test token (`HELLO_TOKEN`) was pasted into a Claude chat while testing. Replace it with a fresh value before real auth in step 5.
+- The widget also works on the **Lock Screen**.
+- `HELLO_TOKEN` was replaced with a fresh value after testing (the old one had been pasted into a chat).
 
 Notes for the code:
 - MCP Python SDK is **v2**: `from mcp.server import MCPServer` (`FastMCP` was renamed, and v1 tutorials won't work).
