@@ -13,8 +13,7 @@ on:
 
 jobs:
   ping:
-    # 1-CPU runner: a third of the standard runner's price. This repo is
-    # private, so runs come out of the free monthly Actions allowance.
+    # Smallest runner; a single curl needs nothing more. Free in a public repo.
     runs-on: ubuntu-slim
     timeout-minutes: 3
     steps:

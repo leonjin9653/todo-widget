@@ -8,7 +8,7 @@ This is also a learning project. Leon is building it to get hands-on with Claude
 
 ## Current status
 
-**Step 2 (keep-warm cron) done, 2026-12-22:** `.github/workflows/keep-warm.yml` pings `/health` every 10 min on the `ubuntu-slim` runner. The repo is private, so Actions uses the free $12/month allowance; this job costs at most ~$9 of it. Keep other CI jobs small or on `ubuntu-slim` too.
+**Step 2 (keep-warm cron) done, 2026-12-22:** `.github/workflows/keep-warm.yml` pings `/health` every 10 min on the `ubuntu-slim` runner. The repo is **public**, so GitHub Actions is free with no limit, and the whole project costs $0. GitHub disables scheduled workflows in a public repo after 60 days with no commits: if the server starts sleeping, re-enable the workflow on the Actions tab. Public also means: never commit secrets; they live in `.env` (git-ignored) and in Render's settings.
 
 **Step 1 (hello-world test) done, 2026-12-21.** Live at `https://todo-widget.onrender.com` (MCP endpoint `/mcp`), auto-deploys from `main`. Update this section as milestones finish.
 
