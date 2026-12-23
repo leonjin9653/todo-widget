@@ -8,6 +8,8 @@ This is also a learning project. Leon is building it to get hands-on with Claude
 
 ## Current status
 
+**Step 5 (auth) done, 2026-12-23:** every request except `/health` needs `Authorization: Bearer <API_TOKEN>` (Claude connector sign-in: API key, Send as Bearer). **Fails closed:** a missing or short (<32 chars) `API_TOKEN` means `503` for everything but `/health`, and the server still starts so Render never falls back to an older, weaker build. Why: renaming `HELLO_TOKEN` on Render briefly left `/mcp` open, because the hello-world check skipped itself when its variable was missing. Rule: security checks deny by default when their config is missing. Verified with Duet after deploy. 78 tests.
+
 **Step 4 (MVP tools) done, 2026-12-23:** the seven tools are live on Render and tested (73 tests, locally and in CI). Logic in `app/core/tasks.py`, MCP wrappers in `app/mcp_tools.py`. `say_hello` and `/api/hello` removed. **Write test passed:** a Claude-made iPhone widget lists today's tasks and checks/unchecks them through the connector (`get_today`, `complete_task`, `uncomplete_task`), which confirms the MCP-only decision. After deploying new tools, reconnect the connector in Claude so it picks up the new tool list.
 
 **Step 3 (database) done, 2026-12-22:** `tasks` and `completions` tables (migration `0001`) are live on Neon (Postgres 18), applied by the container on deploy. `logical_today()` and weekday helpers live in `app/core/dates.py`. 38 tests pass locally and in GitHub Actions (`tests.yml`). Render has `DATABASE_URL` (Neon pooled) and `DATABASE_URL_UNPOOLED` (Neon direct). No MCP tools use the database yet; that's step 4.
