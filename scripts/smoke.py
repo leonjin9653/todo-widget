@@ -1,4 +1,4 @@
-"""Check a running server end to end: /health, /api/hello, and the MCP tool.
+"""Check a running server end to end: /health and the MCP tools (read-only calls only).
 
 Usage:
     uv run python scripts/smoke.py http://localhost:8000
@@ -22,8 +22,6 @@ async def main(base: str, token: str | None) -> None:
     async with httpx2.AsyncClient(timeout=90) as http:  # 90 s: Render may be waking up
         r = await http.get(f"{base}/health")
         print("GET /health    ", r.status_code, r.text)
-        r = await http.get(f"{base}/api/hello", headers=headers)
-        print("GET /api/hello ", r.status_code, r.text)
 
     transport = streamable_http_client(
         f"{base}/mcp", http_client=create_mcp_http_client(headers=headers)
@@ -31,8 +29,9 @@ async def main(base: str, token: str | None) -> None:
     async with Client(transport) as mcp:
         tools = await mcp.list_tools()
         print("MCP tools      ", [t.name for t in tools.tools])
-        result = await mcp.call_tool("say_hello", {"name": "Leon"})
-        print("MCP say_hello  ", result.structured_content)
+        # get_today only reads, so this is safe to run against production.
+        result = await mcp.call_tool("get_today", {})
+        print("MCP get_today  ", result.structured_content or result.content)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,8 @@ This is also a learning project. Leon is building it to get hands-on with Claude
 
 ## Current status
 
+**Step 4 (MVP tools) in progress, 2026-12-23:** the seven tools are built and tested (73 tests). Logic in `app/core/tasks.py`, MCP wrappers in `app/mcp_tools.py`. `say_hello` and `/api/hello` removed. Remaining: deploy, then the early **write test**: a Claude widget with tap-to-check through the connector. If writes don't work through the connector, revisit REST before step 6.
+
 **Step 3 (database) done, 2026-12-22:** `tasks` and `completions` tables (migration `0001`) are live on Neon (Postgres 18), applied by the container on deploy. `logical_today()` and weekday helpers live in `app/core/dates.py`. 38 tests pass locally and in GitHub Actions (`tests.yml`). Render has `DATABASE_URL` (Neon pooled) and `DATABASE_URL_UNPOOLED` (Neon direct). No MCP tools use the database yet; that's step 4.
 
 **Step 2 (keep-warm cron) done, 2026-12-22:** `.github/workflows/keep-warm.yml` pings `/health` every 10 min on the `ubuntu-slim` runner. The repo is **public**, so GitHub Actions is free with no limit, and the whole project costs $0. GitHub disables scheduled workflows in a public repo after 60 days with no commits: if the server starts sleeping, re-enable the workflow on the Actions tab. Public also means: never commit secrets; they live in `.env` (git-ignored) and in Render's settings.
@@ -20,7 +22,7 @@ Answers from the hello-world test:
 3. **iPhone widget: yes, through the connector, not by calling the URL.** Claude won't put a bearer token in widget code. It builds the widget on the connector's MCP tools instead, so the connector supplies the token. Data is live: `server_time` changes on each refresh, and there's a refresh button that calls right away.
 
 What this means for later steps:
-- The widget uses the **MCP tools**, not REST endpoints. The REST "front door" may not be needed; decide before building it.
+- The widget uses the **MCP tools**, not REST endpoints. Decided 2026-12-22: MCP-only (see Architecture).
 - The widget can't see HTTP status codes through the connector, so tools must report errors in the JSON they return (already a tool design rule).
 - The widget also works on the **Lock Screen**.
 - `HELLO_TOKEN` was replaced with a fresh value after testing (the old one had been pasted into a chat).
@@ -32,24 +34,26 @@ Notes for the code:
 
 ## Stack
 
-- **Python** with **FastAPI** and the official **MCP Python SDK**
+- **Python** with **FastAPI** (hosts `/health` and the MCP mount) and the official **MCP Python SDK**
 - **Postgres**: managed on **Neon** in production, local Postgres for development
 - **SQLAlchemy** for database access (keeps a later DB switch to a config change)
 - **Docker**: the app ships as a container built from a `Dockerfile`
 - **Render** hosts the container and auto-deploys from GitHub on push
 - **GitHub Actions cron** pings `/health` every ~10 minutes so Render's free tier never sleeps
 
-Leon develops on **Windows** (Docker Desktop available). There is no Mac, so no native Swift/iOS code. The iPhone widget is a Claude-made widget that talks to this server.
+Leon develops on **Windows** (Docker Desktop available). There is no Mac, so no native Swift/iOS code. The iPhone widget is a Claude-made widget that talks to this server through the Claude connector.
 
 ## Architecture
 
 ```
 iPhone widget ─┐
-               ├─> Render (FastAPI + MCP server, this repo) ──> Neon (Postgres)
-Claude Duet ───┘
+               ├─> Claude connector ──> Render (FastAPI + MCP server, this repo) ──> Neon (Postgres)
+Claude Duet ───┘   (holds the token)
 ```
 
-One app serves two front doors: **REST endpoints** (FastAPI) for the widget, and **MCP tools** for Duet. Both call the same core logic layer, so rules like the 3 AM cutoff live in exactly one place.
+**One front door: MCP tools** at `/mcp`. Duet and the widget both reach them through the Claude custom connector, which stores the token. `/health` is the only plain HTTP route. The tools (`app/mcp_tools.py`) are thin wrappers over plain functions in `app/core/`, so rules like the 3 AM cutoff live in exactly one place.
+
+**No REST endpoints (decided 2026-12-22).** The hello-world test showed the widget uses the connector, and Claude won't put a token in widget code, so nothing would call REST. If a non-Claude client is ever needed (iOS Shortcuts, a web page), add thin FastAPI routes over the same `app/core` functions.
 
 Duet runs in Anthropic's cloud, so the server must be reachable at a public HTTPS URL. Nothing is "local only."
 
@@ -95,13 +99,15 @@ One row means "task X was done on day D." Unique on `(task_id, date)`. Uncheckin
 
 | tool | inputs | does |
 |---|---|---|
-| `get_today` | none | Today's list: id, title, done status |
-| `complete_task` | `task_id` | Mark done for today (idempotent) |
-| `uncomplete_task` | `task_id` | Undo today's check |
+| `get_today` | none | Today's list: date, weekday, and each task's id, title, kind, done |
+| `complete_task` | `task_id` | Mark done for **today only** (idempotent). Rejects tasks not scheduled today, so history only holds scheduled days |
+| `uncomplete_task` | `task_id` | Undo today's check (today only; no-op if not done) |
 | `add_task` | `title`, `kind`, `repeat_days` or `due_date` | Create a task (`source="duet"` when Duet calls it) |
 | `update_task` | `task_id`, fields to change | Rename, change days, or move a one-off task's date |
 | `archive_task` | `task_id` | Hide the task, keep its history |
 | `list_tasks` | none | All active tasks, not just today's |
+
+No date parameter on complete/uncomplete for the MVP (decided 2026-12-22); the 3 AM rule covers late nights. Revisit if fixing past days is missed. Changing a task's `kind` isn't supported: archive it and add a new one.
 
 **Later:** `get_streaks`, `get_week_summary` (pure queries on `completions`), calendar sync.
 
@@ -150,7 +156,7 @@ Keep a committed `.env.example` with placeholder values. `.env` is in `.gitignor
 ## Conventions
 
 - Keep startup light (no heavy imports or work at boot) so cold starts stay short.
-- Business logic lives in plain Python functions that tools and HTTP routes both call. Test those functions directly.
+- Business logic lives in plain Python functions in `app/core/` that take a `Session` (and `today` when it matters). MCP tools, and any future HTTP routes, only wrap them. Test those functions directly.
 - Write tests for date logic especially: the 3 AM cutoff, weekday matching, and idempotent completion.
 - Use `pytest`. Run tests before saying something works.
 - Commit small, with clear messages.

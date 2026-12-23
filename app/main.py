@@ -1,49 +1,20 @@
-"""Hello-world server: one FastAPI app with two front doors.
+"""The web app: one front door (MCP tools at /mcp) plus /health.
 
-- REST routes (/health, /api/hello) for the iPhone widget and uptime checks.
-- An MCP server mounted at /mcp for Claude (Duet) to use as a custom connector.
-
-This is the step-1 experiment from CLAUDE.md, not the real app.
+Duet and the iPhone widget both reach the tools through the Claude
+connector, which holds the token. There are no REST endpoints: nothing
+would call them (decision 2026-12-22, see CLAUDE.md). The tools live in
+app/mcp_tools.py; the rules they apply live in app/core/.
 """
 
 import os
 import secrets
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
-from typing import TypedDict
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 
-# --- MCP server -------------------------------------------------------------
-
-mcp = MCPServer("todo-widget-hello")
-
-
-class Greeting(TypedDict):
-    # A typed return value makes the SDK send structured JSON plus a schema
-    # describing it. A plain dict comes back as text only.
-    message: str
-    server_time: str
-
-
-@mcp.tool()
-def say_hello(name: str) -> Greeting:
-    """Say hello to someone. A test tool that proves this connector works.
-
-    Call this when the user asks to test the todo-widget connector.
-    Pass the user's first name, or "friend" if you don't know it.
-    """
-    return {
-        "message": f"Hello, {name}!",
-        "server_time": datetime.now(timezone.utc).isoformat(),
-    }
-
-
-# --- FastAPI app ------------------------------------------------------------
+from app.mcp_tools import mcp
 
 
 @asynccontextmanager
@@ -54,29 +25,21 @@ async def lifespan(app: FastAPI):
         yield
 
 
-app = FastAPI(title="todo-widget (hello world)", lifespan=lifespan)
+app = FastAPI(title="todo-widget", lifespan=lifespan)
 
 
 @app.get("/health")
 def health():
-    """Uptime check for Render and the keep-warm cron. Never needs a token."""
+    """Uptime check for Render and the keep-warm cron. Never needs a token,
+    and never touches the database (so pings don't wake Neon)."""
     return {"status": "ok"}
 
 
-@app.get("/api/hello")
-def api_hello():
-    """What the iPhone widget test fetches."""
-    return {
-        "message": "Hello from todo-widget!",
-        "server_time": datetime.now(timezone.utc).isoformat(),
-    }
-
-
-# --- Test-only token check (question 3 of the hello-world test) -------------
+# --- Token check --------------------------------------------------------------
 # If HELLO_TOKEN is set, every path except /health needs
 # "Authorization: Bearer <HELLO_TOKEN>". If it's unset, nothing is checked.
-# This is a middleware, not a FastAPI dependency, because dependencies don't
-# run for the mounted /mcp app.
+# (Renamed and finalized in step 5.) A middleware, not a FastAPI dependency,
+# because dependencies don't run for the mounted /mcp app.
 
 OPEN_PATHS = {"/health"}
 
@@ -84,7 +47,7 @@ OPEN_PATHS = {"/health"}
 @app.middleware("http")
 async def require_token(request, call_next):
     token = os.environ.get("HELLO_TOKEN")
-    if token and request.url.path not in OPEN_PATHS and request.method != "OPTIONS":
+    if token and request.url.path not in OPEN_PATHS:
         expected = f"Bearer {token}"
         given = request.headers.get("authorization", "")
         # compare_digest takes the same time whether or not the strings match,
@@ -94,16 +57,8 @@ async def require_token(request, call_next):
     return await call_next(request)
 
 
-# CORS lets a web page on another origin read our responses. Added after the
-# token middleware so it wraps it: even a 401 gets CORS headers.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["GET"],
-    allow_headers=["Authorization"],
-)
-
 # --- Mount MCP last: Mount("/") matches every path, so our routes go first. --
+
 
 def allowed_hosts_from_env(env=os.environ) -> list[str]:
     """Host headers the MCP endpoint accepts.
