@@ -8,7 +8,7 @@ This is also a learning project. Leon is building it to get hands-on with Claude
 
 ## Current status
 
-**Step 4 (MVP tools) in progress, 2026-12-23:** the seven tools are built and tested (73 tests). Logic in `app/core/tasks.py`, MCP wrappers in `app/mcp_tools.py`. `say_hello` and `/api/hello` removed. Remaining: deploy, then the early **write test**: a Claude widget with tap-to-check through the connector. If writes don't work through the connector, revisit REST before step 6.
+**Step 4 (MVP tools) done, 2026-12-23:** the seven tools are live on Render and tested (73 tests, locally and in CI). Logic in `app/core/tasks.py`, MCP wrappers in `app/mcp_tools.py`. `say_hello` and `/api/hello` removed. **Write test passed:** a Claude-made iPhone widget lists today's tasks and checks/unchecks them through the connector (`get_today`, `complete_task`, `uncomplete_task`), which confirms the MCP-only decision. After deploying new tools, reconnect the connector in Claude so it picks up the new tool list.
 
 **Step 3 (database) done, 2026-12-22:** `tasks` and `completions` tables (migration `0001`) are live on Neon (Postgres 18), applied by the container on deploy. `logical_today()` and weekday helpers live in `app/core/dates.py`. 38 tests pass locally and in GitHub Actions (`tests.yml`). Render has `DATABASE_URL` (Neon pooled) and `DATABASE_URL_UNPOOLED` (Neon direct). No MCP tools use the database yet; that's step 4.
 
