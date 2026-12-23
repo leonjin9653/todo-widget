@@ -25,7 +25,7 @@ What this means for later steps:
 - The widget uses the **MCP tools**, not REST endpoints. Decided 2026-12-22: MCP-only (see Architecture).
 - The widget can't see HTTP status codes through the connector, so tools must report errors in the JSON they return (already a tool design rule).
 - The widget also works on the **Lock Screen**.
-- `HELLO_TOKEN` was replaced with a fresh value after testing (the old one had been pasted into a chat).
+- The token was replaced with a fresh value after testing (the old one had been pasted into a chat). It was named `HELLO_TOKEN` until step 5; now `API_TOKEN`.
 
 Notes for the code:
 - MCP Python SDK is **v2**: `from mcp.server import MCPServer` (`FastMCP` was renamed, and v1 tutorials won't work).
@@ -127,7 +127,7 @@ Every request except `/health` must be authenticated. The plan is a long random 
 
 All secrets come from environment variables, never from code or git:
 - `DATABASE_URL`: Postgres connection string (Neon in prod)
-- `API_TOKEN`: the secret token (name may change once auth is settled)
+- `API_TOKEN`: the secret token, at least 32 characters. **Fails closed:** if it's missing or too short, every request except `/health` gets `503`.
 
 Keep a committed `.env.example` with placeholder values. `.env` is in `.gitignore`.
 

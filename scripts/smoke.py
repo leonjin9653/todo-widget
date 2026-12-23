@@ -2,7 +2,7 @@
 
 Usage:
     uv run python scripts/smoke.py http://localhost:8000
-    uv run python scripts/smoke.py https://<service>.onrender.com --token <HELLO_TOKEN>
+    uv run python scripts/smoke.py https://<service>.onrender.com --token <API_TOKEN>
 
 Stands in for MCP Inspector, which needs Node.
 """

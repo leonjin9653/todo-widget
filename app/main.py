@@ -36,24 +36,48 @@ def health():
 
 
 # --- Token check --------------------------------------------------------------
-# If HELLO_TOKEN is set, every path except /health needs
-# "Authorization: Bearer <HELLO_TOKEN>". If it's unset, nothing is checked.
-# (Renamed and finalized in step 5.) A middleware, not a FastAPI dependency,
-# because dependencies don't run for the mounted /mcp app.
+# Every path except /health needs "Authorization: Bearer <API_TOKEN>".
+#
+# Fail closed: if API_TOKEN is missing, refuse every request (503) instead of
+# letting everyone in. The server still starts, on purpose: if it crashed
+# instead, Render would keep running the previous version, which may be the
+# insecure one.
+#
+# A middleware, not a FastAPI dependency, because dependencies don't run for
+# the mounted /mcp app.
 
 OPEN_PATHS = {"/health"}
+MIN_TOKEN_LENGTH = 32  # short tokens are guessable; use secrets.token_urlsafe(32)
+
+
+def configured_token() -> str | None:
+    token = os.environ.get("API_TOKEN", "").strip()
+    return token if len(token) >= MIN_TOKEN_LENGTH else None
+
+
+if configured_token() is None:
+    print(
+        f"WARNING: API_TOKEN is missing or shorter than {MIN_TOKEN_LENGTH} characters; "
+        "refusing all requests except /health",
+        flush=True,
+    )
 
 
 @app.middleware("http")
 async def require_token(request, call_next):
-    token = os.environ.get("HELLO_TOKEN")
-    if token and request.url.path not in OPEN_PATHS:
-        expected = f"Bearer {token}"
-        given = request.headers.get("authorization", "")
-        # compare_digest takes the same time whether or not the strings match,
-        # so an attacker can't guess the token one character at a time.
-        if not secrets.compare_digest(given.encode(), expected.encode()):
-            return JSONResponse({"error": "missing or wrong token"}, status_code=401)
+    if request.url.path in OPEN_PATHS:
+        return await call_next(request)
+    token = configured_token()
+    if token is None:
+        return JSONResponse(
+            {"error": "server has no valid API_TOKEN configured; set it in the host's environment"},
+            status_code=503,
+        )
+    given = request.headers.get("authorization", "")
+    # compare_digest takes the same time whether or not the strings match,
+    # so an attacker can't guess the token one character at a time.
+    if not secrets.compare_digest(given.encode(), f"Bearer {token}".encode()):
+        return JSONResponse({"error": "missing or wrong token"}, status_code=401)
     return await call_next(request)
 
 

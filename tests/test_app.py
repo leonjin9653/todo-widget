@@ -8,6 +8,8 @@ from app.main import allowed_hosts_from_env, app
 # The MCP endpoint only accepts allowed Host headers, so talk to "localhost:8000"
 # instead of TestClient's default "testserver".
 BASE_URL = "http://localhost:8000"
+TOKEN = "t" * 40  # any value of at least 32 characters
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
 @pytest.fixture(scope="module")
@@ -20,8 +22,8 @@ def _shared_client():
 
 @pytest.fixture
 def client(_shared_client, monkeypatch):
-    # Each test starts with no token configured; tests that need one set it.
-    monkeypatch.delenv("HELLO_TOKEN", raising=False)
+    # Each test starts with a valid token configured; tests can change it.
+    monkeypatch.setenv("API_TOKEN", TOKEN)
     return _shared_client
 
 
@@ -31,25 +33,43 @@ def test_health(client):
 
 def test_no_rest_endpoints(client):
     # MCP-only (CLAUDE.md): the old hello-world route is gone.
-    assert client.get("/api/hello").status_code == 404
+    assert client.get("/api/hello", headers=AUTH).status_code == 404
 
 
-def test_token_required_when_configured(client, monkeypatch):
-    monkeypatch.setenv("HELLO_TOKEN", "s3cret")
+def test_token_required(client):
     assert client.post("/mcp", json={}).status_code == 401
     assert client.post("/mcp", json={}, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.post("/mcp", json={}, headers={"Authorization": TOKEN}).status_code == 401  # no "Bearer"
     # With the right token the request reaches the MCP server (which then
     # rejects this empty body for its own reasons, but not with 401).
-    assert client.post("/mcp", json={}, headers={"Authorization": "Bearer s3cret"}).status_code != 401
+    assert client.post("/mcp", json={}, headers=AUTH).status_code not in (401, 503)
 
 
-def test_health_open_even_with_token(client, monkeypatch):
-    monkeypatch.setenv("HELLO_TOKEN", "s3cret")
+@pytest.mark.parametrize("value", [None, "", "   ", "too-short"])
+def test_fails_closed_without_a_valid_token(client, monkeypatch, value):
+    # Missing or weak API_TOKEN: nobody gets in, not even with a guess.
+    if value is None:
+        monkeypatch.delenv("API_TOKEN")
+    else:
+        monkeypatch.setenv("API_TOKEN", value)
+    assert client.post("/mcp", json={}).status_code == 503
+    assert client.post("/mcp", json={}, headers={"Authorization": f"Bearer {value}"}).status_code == 503
+    assert client.get("/health").status_code == 200  # uptime checks still work
+
+
+def test_old_hello_token_is_ignored(client, monkeypatch):
+    # The hello-world variable no longer does anything.
+    monkeypatch.delenv("API_TOKEN")
+    monkeypatch.setenv("HELLO_TOKEN", TOKEN)
+    assert client.post("/mcp", json={}, headers=AUTH).status_code == 503
+
+
+def test_health_needs_no_token(client):
     assert client.get("/health").status_code == 200
 
 
 def test_mcp_endpoint_rejects_unknown_host(client):
-    r = client.post("/mcp", json={}, headers={"Host": "evil.example.com"})
+    r = client.post("/mcp", json={}, headers={"Host": "evil.example.com", **AUTH})
     assert r.status_code == 421
 
 
