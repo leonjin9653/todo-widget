@@ -8,7 +8,7 @@ This is also a learning project. Leon is building it to get hands-on with Claude
 
 ## Current status
 
-**Step 7 part 1 (day streak, weekly summary, calendar-linked to-dos) in progress, 2026-12-23:** built and tested (106 tests); migration `0002` adds `days` and `day_tasks`. Remaining: deploy, reconnect the connector, add the personal-preferences line (see Business rules), show the streak on the widget. **Streak tracking starts the day this deploys** (no backfill). Still to do after this: README with a "Deploy your own" path.
+**Step 7 part 1 (day streak, weekly summary, calendar-linked to-dos) done, 2026-12-24:** live on Render; migration `0002` (`days`, `day_tasks`) applied on Neon; 106 tests. **Streak tracking started 2026-12-23** (no backfill; earlier days show `tracked: false`). Verified with Duet: streak and week summary are correct, and adding a calendar event made Duet ask on its own whether to put it on the list, then link it. On a repeated request Duet spotted the existing event itself, so the server's `external_id` dedupe is a backstop that hasn't been exercised live yet. Next: README with a "Deploy your own" path.
 
 **Step 6 (widget) done, 2026-12-23:** Leon polished the tap-to-check widget's design in the Claude app (no server changes).
 
