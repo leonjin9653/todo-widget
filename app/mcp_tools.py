@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core import history
 from app.core import tasks as core
-from app.core.dates import logical_today
+from app.core.dates import TIMEZONE, logical_today
 from app.core.errors import TaskError
 from app.db import session_scope
 
@@ -36,14 +36,14 @@ CALENDAR_INSTRUCTIONS = (
 mcp = MCPServer(
     "todo-widget",
     instructions=(
-        "Leon's daily checklist. A 'day' ends at 3 AM Toronto time. "
+        f"The user's daily checklist. A 'day' ends at 3 AM ({TIMEZONE.key} time). "
         "Call get_today to see today's tasks and their ids before checking anything off. "
         "The streak counts days in a row where every task on the list was done. "
         + CALENDAR_INSTRUCTIONS
     ),
 )
 
-# Read-only hints: these tools never change Leon's tasks or checks. They do
+# Read-only hints: these tools never change the user's tasks or checks. They do
 # write internal day-history bookkeeping, which isn't user-visible state.
 READ_ONLY = ToolAnnotations(read_only_hint=True)
 # Idempotent: calling twice with the same input has the same effect as once,

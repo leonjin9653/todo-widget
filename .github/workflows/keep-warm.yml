@@ -1,5 +1,10 @@
 # Pings /health every 10 minutes so Render's free tier (which sleeps after
 # 15 idle minutes) stays awake and the widget never waits for a cold start.
+#
+# The URL comes from the repository variable HEALTH_URL (Settings -> Secrets
+# and variables -> Actions -> Variables), e.g. https://<service>.onrender.com/health.
+# Variables are like secrets but not hidden, which suits a public URL. Without
+# the variable the job is skipped, so a fresh fork doesn't fail every 10 minutes.
 name: Keep warm
 
 on:
@@ -13,14 +18,17 @@ on:
 
 jobs:
   ping:
+    if: vars.HEALTH_URL != ''
     # Smallest runner; a single curl needs nothing more. Free in a public repo.
     runs-on: ubuntu-slim
     timeout-minutes: 3
     steps:
       - name: Ping /health
+        env:
+          HEALTH_URL: ${{ vars.HEALTH_URL }}
         # --fail: exit non-zero (and fail the run) on an HTTP error.
         # --max-time 90 and --retry 2: give a sleeping server time to wake.
         run: >
           curl --fail --silent --show-error
           --max-time 90 --retry 2 --retry-delay 5
-          https://todo-widget.onrender.com/health
+          "$HEALTH_URL"

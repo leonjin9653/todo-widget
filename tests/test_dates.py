@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from app.core.dates import TIMEZONE, logical_today, parse_repeat_days, weekday_code
+from app.core.dates import TIMEZONE, load_timezone, logical_today, parse_repeat_days, weekday_code
 
 
 def toronto(y, m, d, hh, mm=0):
@@ -87,3 +87,18 @@ def test_parse_repeat_days_valid(text, expected):
 def test_parse_repeat_days_invalid(text, message):
     with pytest.raises(ValueError, match=message):
         parse_repeat_days(text)
+
+
+def test_timezone_defaults_to_toronto():
+    assert load_timezone({}).key == "America/Toronto"
+    assert load_timezone({"TIMEZONE": "  "}).key == "America/Toronto"
+
+
+def test_timezone_can_be_overridden():
+    assert load_timezone({"TIMEZONE": " Europe/London "}).key == "Europe/London"
+
+
+def test_unknown_timezone_fails_fast():
+    for bad in ("Mars/Base", "../etc/passwd"):
+        with pytest.raises(ValueError, match="isn't a known time zone"):
+            load_timezone({"TIMEZONE": bad})
