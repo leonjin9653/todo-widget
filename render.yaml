@@ -1,0 +1,26 @@
+# Render Blueprint: the service's settings as code, so "Deploy to Render"
+# can create a working copy in one go. Spec: https://render.com/docs/blueprint-spec
+#
+# This file does nothing to services that were created by hand. It only runs
+# when someone creates a Blueprint from it (the Deploy button, or New > Blueprint).
+services:
+  - type: web
+    # Not "todo-widget": a Blueprint that names an existing service tries to
+    # take it over, so a distinct name keeps test deploys away from the original.
+    name: my-todo-widget
+    runtime: docker            # build from ./Dockerfile; it runs migrations on start
+    plan: free
+    # Can't be changed after creation. Pick the one closest to your Neon region
+    # (Neon's AWS us-east-2 is Ohio; us-east-1 is Virginia).
+    region: ohio
+    healthCheckPath: /health
+    autoDeployTrigger: commit  # redeploy on every push to the branch
+    envVars:
+      - key: API_TOKEN
+        generateValue: true    # Render makes a random 44-character secret
+      - key: DATABASE_URL
+        sync: false            # asked for at creation: Neon's pooled connection string
+      - key: DATABASE_URL_UNPOOLED
+        sync: false            # asked for at creation: Neon's direct connection string
+      - key: TIMEZONE
+        value: America/Toronto # edit in Render > Environment if you live elsewhere

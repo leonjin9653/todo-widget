@@ -8,7 +8,9 @@ This is also a learning project. Leon is building it to get hands-on with Claude
 
 ## Current status
 
-**Step 7 part 1 (day streak, weekly summary, calendar-linked to-dos) done, 2026-12-24:** live on Render; migration `0002` (`days`, `day_tasks`) applied on Neon; 106 tests. **Streak tracking started 2026-12-23** (no backfill; earlier days show `tracked: false`). Verified with Duet: streak and week summary are correct, and adding a calendar event made Duet ask on its own whether to put it on the list, then link it. On a repeated request Duet spotted the existing event itself, so the server's `external_id` dedupe is a backstop that hasn't been exercised live yet. Next: README with a "Deploy your own" path.
+**Step 7 part 2 (README, Deploy your own) in progress, 2026-12-24:** `README.md` (portfolio top half, deploy guide bottom half), MIT `LICENSE`, and a Render Blueprint `render.yaml` (service name `my-todo-widget`, so it never adopts Leon's hand-made `todo-widget` service; `render.yaml` has no effect on that service). `TIMEZONE` env var added (fails fast on unknown names). Keep-warm reads the `HEALTH_URL` repo variable (set to Leon's URL) and skips when it's unset. 109 tests. Remaining: Leon adds `docs/widget.png` (then uncomment the image in the README), and runs the README's deploy steps end to end on a throwaway Render service plus Neon project, then deletes both.
+
+**Step 7 part 1 (day streak, weekly summary, calendar-linked to-dos) done, 2026-12-24:** live on Render; migration `0002` (`days`, `day_tasks`) applied on Neon; 106 tests. **Streak tracking started 2026-12-23** (no backfill; earlier days show `tracked: false`). Verified with Duet: streak and week summary are correct, and adding a calendar event made Duet ask on its own whether to put it on the list, then link it. On a repeated request Duet spotted the existing event itself, so the server's `external_id` dedupe is a backstop that hasn't been exercised live yet. 
 
 **Step 6 (widget) done, 2026-12-23:** Leon polished the tap-to-check widget's design in the Claude app (no server changes).
 
@@ -18,7 +20,7 @@ This is also a learning project. Leon is building it to get hands-on with Claude
 
 **Step 3 (database) done, 2026-12-22:** `tasks` and `completions` tables (migration `0001`) are live on Neon (Postgres 18), applied by the container on deploy. `logical_today()` and weekday helpers live in `app/core/dates.py`. 38 tests pass locally and in GitHub Actions (`tests.yml`). Render has `DATABASE_URL` (Neon pooled) and `DATABASE_URL_UNPOOLED` (Neon direct). No MCP tools use the database yet; that's step 4.
 
-**Step 2 (keep-warm cron) done, 2026-12-22:** `.github/workflows/keep-warm.yml` pings `/health` every 10 min on the `ubuntu-slim` runner. The repo is **public**, so GitHub Actions is free with no limit, and the whole project costs $0. GitHub disables scheduled workflows in a public repo after 60 days with no commits: if the server starts sleeping, re-enable the workflow on the Actions tab. Public also means: never commit secrets; they live in `.env` (git-ignored) and in Render's settings.
+**Step 2 (keep-warm cron) done, 2026-12-22:** `.github/workflows/keep-warm.yml` pings `/health` (URL from the `HEALTH_URL` repo variable) every 10 min on the `ubuntu-slim` runner. The repo is **public**, so GitHub Actions is free with no limit, and the whole project costs $0. GitHub disables scheduled workflows in a public repo after 60 days with no commits: if the server starts sleeping, re-enable the workflow on the Actions tab. Public also means: never commit secrets; they live in `.env` (git-ignored) and in Render's settings.
 
 **Step 1 (hello-world test) done, 2026-12-21.** Live at `https://todo-widget.onrender.com` (MCP endpoint `/mcp`), auto-deploys from `main`. Update this section as milestones finish.
 
@@ -104,7 +106,7 @@ Why: "was last Tuesday complete?" needs last Tuesday's list, and schedules chang
 
 ## Business rules (the server owns these, never the AI)
 
-- **Time zone:** `America/Toronto`.
+- **Time zone:** the `TIMEZONE` env var, default `America/Toronto` (Leon's). All date logic uses `TIMEZONE` from `app/core/dates.py`.
 - **The day ends at 3 AM.** "Today" = current Toronto time minus 3 hours, then take the date. So 1 AM on Dec 21 still counts as Dec 20. Put this in one function (e.g. `logical_today()`) and use it everywhere.
 - **Today's list** = active recurring tasks whose `repeat_days` include today's weekday + active one-off tasks with `due_date` = today, joined with today's completions.
 - **Missed one-off tasks stay missed.** No automatic rollover. Duet can move a task with `update_task` if asked.
@@ -134,7 +136,7 @@ Why: "was last Tuesday complete?" needs last Tuesday's list, and schedules chang
 
 No date parameter on complete/uncomplete for the MVP (decided 2026-12-22); the 3 AM rule covers late nights. Revisit if fixing past days is missed. Changing a task's `kind` isn't supported: archive it and add a new one.
 
-**Later:** README with a "Deploy your own" path for other users.
+**Deploying copies:** `README.md` → Deploy your own; `render.yaml` is the Blueprint.
 
 **Tool design rules**
 - Few tools, shaped around intent. Never expose raw SQL or generic CRUD.
@@ -153,6 +155,8 @@ Every request except `/health` must be authenticated. The plan is a long random 
 All secrets come from environment variables, never from code or git:
 - `DATABASE_URL`: Postgres connection string (Neon in prod)
 - `API_TOKEN`: the secret token, at least 32 characters. **Fails closed:** if it's missing or too short, every request except `/health` gets `503`.
+- `TIMEZONE`: IANA name, default `America/Toronto`. **Fails fast:** an unknown name stops startup.
+- GitHub repo variable `HEALTH_URL` (not a secret): the URL keep-warm pings.
 
 Keep a committed `.env.example` with placeholder values. `.env` is in `.gitignore`.
 
