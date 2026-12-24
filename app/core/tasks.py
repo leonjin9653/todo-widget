@@ -9,14 +9,16 @@ Errors are TaskError with a message the AI can act on.
 """
 
 from datetime import date
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from sqlalchemy import delete, literal, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.dates import parse_repeat_days, weekday_code
 from app.core.errors import TaskError
+from app.core.history import Streak
 from app.models import Completion, Task
 
 USER_ID = 1  # single-user for now; every query still filters on it
@@ -37,6 +39,7 @@ class TodayList(TypedDict):
     date: str  # YYYY-MM-DD, the logical day
     weekday: str  # 'mon' ... 'sun'
     tasks: list[TodayTask]
+    streak: NotRequired[Streak]  # added by the get_today tool
 
 
 class CompletionResult(TypedDict):
@@ -53,7 +56,10 @@ class TaskInfo(TypedDict):
     repeat_days: str | None
     due_date: str | None
     source: str
+    external_id: str | None  # calendar event id for calendar-linked to-dos
     archived: bool
+    already_existed: NotRequired[bool]  # add_task only: true if nothing was created
+    note: NotRequired[str]  # add_task only: a hint for the AI
 
 
 def _info(task: Task) -> TaskInfo:
@@ -64,6 +70,7 @@ def _info(task: Task) -> TaskInfo:
         "repeat_days": task.repeat_days,
         "due_date": task.due_date.isoformat() if task.due_date else None,
         "source": task.source,
+        "external_id": task.external_id,
         "archived": task.archived,
     }
 
@@ -221,8 +228,25 @@ def add_task(
     repeat_days: str | None = None,
     due_date: date | None = None,
     source: str = "duet",
+    external_id: str | None = None,
 ) -> TaskInfo:
-    """Create a recurring task (needs repeat_days) or a one-off (needs due_date)."""
+    """Create a recurring task (needs repeat_days) or a one-off (needs due_date).
+
+    With external_id (a calendar event id) the task is calendar-linked:
+    one-off only, and adding the same event twice returns the existing task
+    instead of a duplicate, so retries and repeated requests are safe.
+    """
+    if external_id is not None:
+        external_id = external_id.strip()
+        if not external_id:
+            raise TaskError("external_id is empty; pass the calendar event id, or leave it out")
+        if kind != "one_off":
+            raise TaskError("a calendar-linked task (external_id) must be kind 'one_off' with a due_date")
+        existing = _find_by_external_id(s, external_id)
+        if existing is not None:
+            return _already_existed(existing, due_date)
+        source = "calendar"
+
     title = _clean_title(title)
     if kind == "recurring":
         if not repeat_days:
@@ -239,10 +263,45 @@ def add_task(
         task = Task(title=title, kind=kind, due_date=due_date, source=source)
     else:
         raise TaskError(f"kind must be 'recurring' or 'one_off', not '{kind}'")
-    s.add(task)
-    s.flush()  # sends the INSERT so the database assigns task.id
+    task.external_id = external_id
+    try:
+        # SAVEPOINT: if a parallel request inserted the same event a moment
+        # ago, the UNIQUE (user_id, external_id) constraint stops this insert
+        # and we return that task instead of failing.
+        with s.begin_nested():
+            s.add(task)
+            s.flush()  # sends the INSERT so the database assigns task.id
+    except IntegrityError:
+        existing = _find_by_external_id(s, external_id) if external_id else None
+        if existing is None:
+            raise
+        return _already_existed(existing, due_date)
     s.refresh(task)  # load server defaults (source, archived, ...)
     return _info(task)
+
+
+def _find_by_external_id(s: Session, external_id: str) -> Task | None:
+    """SELECT * FROM tasks WHERE user_id = 1 AND external_id = :external_id"""
+    return s.scalars(
+        select(Task).where(Task.user_id == USER_ID, Task.external_id == external_id)
+    ).first()
+
+
+def _already_existed(task: Task, due_date: date | None) -> TaskInfo:
+    info = _info(task) | {"already_existed": True}
+    if task.archived:
+        info["note"] = (
+            f"this calendar event was already added as task {task.id} and later archived; "
+            "it was not added again"
+        )
+    elif due_date is not None and task.due_date != due_date:
+        info["note"] = (
+            f"already on the list for {task.due_date.isoformat()}; "
+            f"call update_task with task_id {task.id} to move it"
+        )
+    else:
+        info["note"] = f"already on the list as task {task.id}; nothing was added"
+    return info
 
 
 def update_task(

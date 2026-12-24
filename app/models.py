@@ -80,3 +80,34 @@ class Completion(Base):
     # The primary key (task_id, date) also means "one check per task per day".
     date: Mapped[date] = mapped_column(Date, primary_key=True)
     completed_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, server_default=func.now())
+
+
+# --- Day history (for the day streak and weekly summary) --------------------
+# "Was last Tuesday complete?" needs last Tuesday's list as it stood when the
+# day ended. Schedules change, so it can't be rebuilt later: we record it.
+# app/core/history.py writes these rows; nothing else should.
+
+
+class Day(Base):
+    """One row per tracked logical day: how many tasks were on the list and
+    how many were done. A summary of day_tasks, kept so streaks are a simple
+    query (storing a derived fact on purpose = denormalization)."""
+
+    __tablename__ = "days"
+
+    user_id: Mapped[int] = mapped_column(primary_key=True, server_default="1")
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    scheduled: Mapped[int]
+    done: Mapped[int]
+
+    __table_args__ = (CheckConstraint("done BETWEEN 0 AND scheduled", name="done_within_scheduled"),)
+
+
+class DayTask(Base):
+    """Which tasks were on a day's list, and whether each was done."""
+
+    __tablename__ = "day_tasks"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"), primary_key=True)
+    done: Mapped[bool]

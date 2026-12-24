@@ -21,13 +21,14 @@ async def call(c, name, **args):
     return result.structured_content
 
 
-async def test_seven_tools_with_hints():
+async def test_eight_tools_with_hints():
     async with Client(mcp) as c:
         tools = {t.name: t for t in (await c.list_tools()).tools}
     assert set(tools) == {
         "get_today", "complete_task", "uncomplete_task",
-        "add_task", "update_task", "archive_task", "list_tasks",
+        "add_task", "update_task", "archive_task", "list_tasks", "get_week_summary",
     }
+    assert tools["get_week_summary"].annotations.read_only_hint is True
     assert tools["get_today"].annotations.read_only_hint is True
     assert tools["list_tasks"].annotations.read_only_hint is True
     assert tools["complete_task"].annotations.idempotent_hint is True
@@ -45,12 +46,18 @@ async def test_daily_flow():
         today = await call(c, "get_today")
         assert today["date"] == TODAY
         assert today["tasks"] == [{"id": task["id"], "title": "Dentist", "kind": "one_off", "done": False}]
+        assert today["streak"] == {"current": 0, "best": 0, "today_complete": False}
 
         done = await call(c, "complete_task", task_id=task["id"])
         assert done["done"] is True and done["already_done"] is False
         again = await call(c, "complete_task", task_id=task["id"])  # an AI retry
         assert again["already_done"] is True
-        assert (await call(c, "get_today"))["tasks"][0]["done"] is True
+        after = await call(c, "get_today")
+        assert after["tasks"][0]["done"] is True
+        # Everything on today's list is done: today counts toward the streak.
+        assert after["streak"] == {"current": 1, "best": 1, "today_complete": True}
+        week = await call(c, "get_week_summary")
+        assert week["totals"]["complete_days"] == 1
 
         await call(c, "uncomplete_task", task_id=task["id"])
         assert (await call(c, "get_today"))["tasks"][0]["done"] is False

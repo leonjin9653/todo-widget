@@ -77,7 +77,7 @@ def clean_db(migrated_engine, monkeypatch):
     def truncate():
         with migrated_engine.begin() as c:
             # TRUNCATE empties tables fast; RESTART IDENTITY resets ids to 1.
-            c.execute(text("TRUNCATE completions, tasks RESTART IDENTITY"))
+            c.execute(text("TRUNCATE day_tasks, days, completions, tasks RESTART IDENTITY"))
 
     monkeypatch.setenv("DATABASE_URL", migrated_engine.url.render_as_string(hide_password=False))
     db.get_engine.cache_clear()  # make the app pick up the test URL

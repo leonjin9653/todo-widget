@@ -8,6 +8,10 @@ This is also a learning project. Leon is building it to get hands-on with Claude
 
 ## Current status
 
+**Step 7 part 1 (day streak, weekly summary, calendar-linked to-dos) in progress, 2026-12-23:** built and tested (106 tests); migration `0002` adds `days` and `day_tasks`. Remaining: deploy, reconnect the connector, add the personal-preferences line (see Business rules), show the streak on the widget. **Streak tracking starts the day this deploys** (no backfill). Still to do after this: README with a "Deploy your own" path.
+
+**Step 6 (widget) done, 2026-12-23:** Leon polished the tap-to-check widget's design in the Claude app (no server changes).
+
 **Step 5 (auth) done, 2026-12-23:** every request except `/health` needs `Authorization: Bearer <API_TOKEN>` (Claude connector sign-in: API key, Send as Bearer). **Fails closed:** a missing or short (<32 chars) `API_TOKEN` means `503` for everything but `/health`, and the server still starts so Render never falls back to an older, weaker build. Why: renaming `HELLO_TOKEN` on Render briefly left `/mcp` open, because the hello-world check skipped itself when its variable was missing. Rule: security checks deny by default when their config is missing. Verified with Duet after deploy. 78 tests.
 
 **Step 4 (MVP tools) done, 2026-12-23:** the seven tools are live on Render and tested (73 tests, locally and in CI). Logic in `app/core/tasks.py`, MCP wrappers in `app/mcp_tools.py`. `say_hello` and `/api/hello` removed. **Write test passed:** a Claude-made iPhone widget lists today's tasks and checks/unchecks them through the connector (`get_today`, `complete_task`, `uncomplete_task`), which confirms the MCP-only decision. After deploying new tools, reconnect the connector in Claude so it picks up the new tool list.
@@ -89,6 +93,15 @@ Key idea: **"done" is not a property of a task.** A task is done *on a given day
 
 One row means "task X was done on day D." Unique on `(task_id, date)`. Unchecking deletes the row.
 
+**`days`** and **`day_tasks`**: each logical day's list, recorded as it happened (migration `0002`)
+
+| table | columns | notes |
+|---|---|---|
+| `days` | `user_id`, `date`, `scheduled`, `done` | One row per tracked day: how many tasks were on the list, how many were done. A summary of `day_tasks`, kept on purpose so the streak is a simple query |
+| `day_tasks` | `date`, `task_id`, `done` | Which tasks were on that day's list |
+
+Why: "was last Tuesday complete?" needs last Tuesday's list, and schedules change, so it can't be rebuilt later. **Only `app/core/history.py` writes these.** Every tool call (`run()` in `app/mcp_tools.py`) does `fill_gaps` → the tool's work → `record_today`. Filling gaps from the *current* schedules is exact because every change goes through a tool, and each tool fills gaps before changing anything. Never edit tasks outside the tools (e.g. by hand in SQL) without thinking about this.
+
 ## Business rules (the server owns these, never the AI)
 
 - **Time zone:** `America/Toronto`.
@@ -96,6 +109,13 @@ One row means "task X was done on day D." Unique on `(task_id, date)`. Uncheckin
 - **Today's list** = active recurring tasks whose `repeat_days` include today's weekday + active one-off tasks with `due_date` = today, joined with today's completions.
 - **Missed one-off tasks stay missed.** No automatic rollover. Duet can move a task with `update_task` if asked.
 - **Idempotent writes.** Completing an already-completed task is a no-op, not a second row. AI clients retry.
+- **Day streak** (decided with Leon, 2026-12-23): days in a row where **every task on that day's list** was done. Every task counts: recurring, one-off, calendar-linked. Not per task: Leon's schedule is fluid, and per-task streaks would break on every schedule change.
+  - A day with nothing on the list is **skipped** (neither adds nor breaks).
+  - The list is **final at 3 AM**: moving or archiving an unfinished task during the day can still leave the day complete.
+  - An unfinished **today doesn't break** the streak; a finished today adds 1.
+  - A day with no tool calls at all is recorded with its scheduled tasks, none done (it breaks the streak if anything was scheduled).
+- **Week** = Monday to Sunday.
+- **Calendar-linked to-dos** (decided 2026-12-23): selective, never a sync. When Leon adds events to Google Calendar through Duet, **Duet asks** which should also go on the list. Picked events become one-offs with `external_id` = the event id and `due_date` = the event's date unless he asks for another (e.g. the day before). Adding the same event again returns the existing task. Moving or cancelling an event only updates the to-do when Leon does it through Duet; edits in the Calendar app aren't seen. This behaviour lives in prompts (server instructions, `add_task` docstring), so Leon also has this line in Claude → Settings → personal preferences: "When I add events to my Google Calendar, ask whether any should go on my todo-widget list."
 
 ## MCP tools (MVP)
 
@@ -107,17 +127,20 @@ One row means "task X was done on day D." Unique on `(task_id, date)`. Uncheckin
 | `add_task` | `title`, `kind`, `repeat_days` or `due_date` | Create a task (`source="duet"` when Duet calls it) |
 | `update_task` | `task_id`, fields to change | Rename, change days, or move a one-off task's date |
 | `archive_task` | `task_id` | Hide the task, keep its history |
-| `list_tasks` | none | All active tasks, not just today's |
+| `list_tasks` | none | All active tasks, not just today's (includes `external_id`) |
+| `get_week_summary` | `week`: `this` or `last` | Per-day scheduled/done/complete, per-task on-list/done counts, totals. `tracked: false` = before tracking started |
+
+`get_today` also returns `streak: {current, best, today_complete}`. `add_task` takes an optional `external_id` (calendar event id): one-off only, `source='calendar'`, returns `already_existed: true` plus a `note` instead of a duplicate.
 
 No date parameter on complete/uncomplete for the MVP (decided 2026-12-22); the 3 AM rule covers late nights. Revisit if fixing past days is missed. Changing a task's `kind` isn't supported: archive it and add a new one.
 
-**Later:** `get_streaks`, `get_week_summary` (pure queries on `completions`), calendar sync.
+**Later:** README with a "Deploy your own" path for other users.
 
 **Tool design rules**
 - Few tools, shaped around intent. Never expose raw SQL or generic CRUD.
 - Tool descriptions are prompts. Say when and how to use each one, e.g. *"Marks a task done for today. Call get_today first to find the task_id."*
 - Return clear, small JSON. Return helpful error messages the AI can act on ("task 42 not found; call list_tasks").
-- Calendar import needs no tool for now: Duet reads Google Calendar itself and calls `add_task`.
+- Calendar-linked to-dos need no extra tool: Duet reads and edits Google Calendar through its own connector and calls `add_task` with `external_id`.
 
 ## Authentication
 
@@ -144,7 +167,7 @@ Keep a committed `.env.example` with placeholder values. `.env` is in `.gitignor
 4. The seven MVP tools, with tests.
 5. Auth (based on step 1's answer).
 6. The iPhone widget: tap-to-check list.
-7. Later: streaks, weekly stats, calendar sync, README with a "Deploy" path for other users.
+7. Day streak, weekly summary, calendar-linked to-dos; then a README with a "Deploy" path for other users.
 
 ## Working with the database
 
