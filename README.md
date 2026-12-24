@@ -2,9 +2,7 @@
 
 A daily checklist that Claude can manage. Recurring habits and one-off tasks live in a small Postgres-backed server. An iPhone widget checks them off with a tap, and Claude reads and edits the list in conversation through a custom MCP connector.
 
-<!-- Screenshot: add docs/widget.png, then uncomment.
-<p align="center"><img src="docs/widget.png" alt="The todo-widget iPhone widget showing today's tasks and a streak" width="320"></p>
--->
+<p align="center"><img src="docs/widget.png" alt="The widget in four sizes, light and dark: today's tasks with tap-to-check, a 2/6 progress ring and a 1-day streak" width="640"></p>
 
 > "Put the Christmas party on my calendar for today."
 >
